@@ -139,7 +139,6 @@ function main(): void {
       offline: true,
     },
     readme_preview: readme.slice(0, 400),
-    built_at: new Date().toISOString(),
   };
 
   writeFileSync(join(out, "dossier.json"), JSON.stringify(dossier, null, 2));

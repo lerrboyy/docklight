@@ -55,7 +55,7 @@ function noiseBurst(dur, vol, low) {
   const len = Math.floor(c.sampleRate * dur);
   const buf = c.createBuffer(1, len, c.sampleRate);
   const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  for (let i = 0; i < len; i++) d[i] = (rngFx() * 2 - 1) * (1 - i / len);
   const src = c.createBufferSource(); src.buffer = buf;
   const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = low || 1200;
   const g = c.createGain(); g.gain.setValueAtTime(vol || 0.15, c.currentTime);
@@ -98,7 +98,7 @@ const G = {
   dock: 1, ship: 1, night: 1,
   shipsInDock: 0,
   quota: 16, loaded: 0,
-  wind: 0, gust: 0, gustTimer: 0, gustWarn: 0, gustDir: 1,
+  wind: 0, gust: 0, gustTimer: 0, gustWarn: 0, gustDir: 1, gustTime: 0,
   swayT: 0,
   craneX: W / 2, hookY: HOOK_TOP, hookTarget: HOOK_TOP,
   carrying: null, carrying2: null,
@@ -124,8 +124,26 @@ function saveBest() {
 }
 
 // ---------------------------------------------------------------- helpers
-function rand(a, b) { return a + Math.random() * (b - a); }
-function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+// ---------------------------------------------------------------- deterministic randomness
+// Every random draw in the game comes from a seeded PRNG (mulberry32), so the
+// same sequence of inputs always plays the same game. Two separate streams:
+// rngGame drives gameplay (wind, gusts, container types) and rngFx drives
+// cosmetics (particles, shake, rain, lightning, audio noise), so rendering
+// can never perturb the gameplay sequence. No Math.random() anywhere.
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return function () {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rngGame = makeRng(20261201);   // gameplay stream: fixed seed, fixed sequence
+const rngFx = makeRng(987654321);    // cosmetics stream: fixed seed, fixed sequence
+function rand(a, b) { return a + rngGame() * (b - a); }       // gameplay
+function randFx(a, b) { return a + rngFx() * (b - a); }       // cosmetics
+function pick(arr) { return arr[Math.floor(rngGame() * arr.length)]; }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function swayAmp() {
   let amp = [0, 6, 10, 16, 22, 30][G.dock] || 6;
@@ -163,8 +181,8 @@ function startShip() {
   G.belt = null; G.beltTimer = 0.5;
   G.nextQueue = [];
   G.slowUsed = false; G.slowTimer = 0;
-  G.wind = (Math.random() < 0.5 ? -1 : 1) * baseWind() * rand(0.5, 1);
-  G.gust = 0; G.gustTimer = rand(4, 7); G.gustWarn = 0;
+  G.wind = (rngGame() < 0.5 ? -1 : 1) * baseWind() * rand(0.5, 1);
+  G.gust = 0; G.gustTimer = rand(4, 7); G.gustWarn = 0; G.gustTime = 0;
   G.shipLeaving = 0;
   G.screen = "playing";
 }
@@ -211,8 +229,8 @@ function addFloat(x, y, text, color, size) {
 }
 function burst(x, y, color, n, speed) {
   for (let i = 0; i < (n || 12); i++) {
-    const a = Math.random() * Math.PI * 2, s = rand(40, speed || 180);
-    G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: rand(0.4, 0.9), color, size: rand(2, 5) });
+    const a = rngFx() * Math.PI * 2, s = randFx(40, speed || 180);
+    G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: randFx(0.4, 0.9), color, size: randFx(2, 5) });
   }
 }
 function addScore(n, x, y) {
@@ -404,12 +422,12 @@ function update(dt) {
   G.swayT += dt;
   // Rain in storms.
   if (G.dock >= 4 || isTyphoon()) {
-    if (Math.random() < 0.35) G.rain.push({ x: rand(0, W), y: -10, s: rand(420, 620) });
+    if (rngFx() < 0.35) G.rain.push({ x: randFx(0, W), y: -10, s: randFx(420, 620) });
   }
   for (const r of G.rain) { r.y += r.s * dt; r.x -= 60 * dt; }
   G.rain = G.rain.filter(r => r.y < H + 10);
   // Lightning in the typhoon.
-  if (isTyphoon() && Math.random() < dt * 0.25) { G.lightning = 0.8; sfx.thunder(); }
+  if (isTyphoon() && rngFx() < dt * 0.25) { G.lightning = 0.8; sfx.thunder(); }
 
   // Ship leaving animation, then the shop.
   if (G.shipLeaving > 0) {
@@ -428,11 +446,16 @@ function update(dt) {
     G.gustTimer -= dt;
     if (G.gustTimer <= 0 && (G.dock >= 4 || isTyphoon())) {
       G.gustWarn = warnLead;
-      G.gustDir = Math.random() < 0.5 ? -1 : 1;
+      G.gustDir = rngGame() < 0.5 ? -1 : 1;
     }
   } else if (G.gustWarn > 0) {
     G.gustWarn -= dt;
-    if (G.gustWarn <= 0) { G.gust = G.gustDir * rand(1.2, 1.9); G.gustTimer = rand(5, 9); setTimeout(() => { G.gust = 0; }, 2200); }
+    if (G.gustWarn <= 0) { G.gust = G.gustDir * rand(1.2, 1.9); G.gustTimer = rand(5, 9); G.gustTime = 2.2; }
+  }
+  // A gust lasts a fixed 2.2s of game time (was a wall-clock setTimeout).
+  if (G.gustTime > 0) {
+    G.gustTime -= dt;
+    if (G.gustTime <= 0) G.gust = 0;
   }
   const windNow = G.wind + G.gust;
 
@@ -798,7 +821,7 @@ function drawGameOver() {
 }
 function render() {
   ctx.save();
-  if (G.shake > 0) ctx.translate(rand(-G.shake, G.shake) * 0.4, rand(-G.shake, G.shake) * 0.4);
+  if (G.shake > 0) ctx.translate(randFx(-G.shake, G.shake) * 0.4, randFx(-G.shake, G.shake) * 0.4);
   // Sky.
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, "#0a1626"); sky.addColorStop(0.55, "#0d2138"); sky.addColorStop(1, "#081120");
@@ -923,7 +946,7 @@ window.__docklight = {
     const demo = ["steel", "timber", "glass", "fruit", "steel", "timber", "ice"];
     for (let r = ROWS - 1; r >= ROWS - 3; r--) {
       for (let c = 0; c < COLS; c++) {
-        if (Math.random() < 0.75) G.grid[r][c] = { type: demo[(r + c) % demo.length], born: G.time, landedAt: G.time, spoiled: false };
+        if (rngFx() < 0.75) G.grid[r][c] = { type: demo[(r + c) % demo.length], born: G.time, landedAt: G.time, spoiled: false };
       }
     }
     G.loaded = 9; G.score = 1240; G.coins = 11;

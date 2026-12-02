@@ -1,6 +1,6 @@
 # DOCKLIGHT — Harbour Crane Arcade
 
-[![Competition](https://make.fun/badge/best-arcade-game-20261201-2000/lerrboyy/docklight/competition.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
+[![Competition](https://make.fun/badge/best-arcade-game-20261201-2000.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 [![Rank](https://make.fun/badge/best-arcade-game-20261201-2000/lerrboyy/docklight/rank.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 [![Reward](https://make.fun/badge/best-arcade-game-20261201-2000/lerrboyy/docklight/reward.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 
